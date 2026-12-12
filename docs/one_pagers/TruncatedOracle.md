@@ -2,17 +2,16 @@
 
 ## 1. Purpose & Context
 
-* **What it does** - Records `(tick, liquidity)` observations each block and serves time-weighted price queries (`observe`, `observeSingle`).
-* **Where it lives** - Called exclusively by the pool's *Hook* on swap / mint events.
+* **What it does** - Records at most one observation per pool per timestamp for time-weighted queries (`observe`, `observeSingle`).
+* **Where it lives** - [TruncGeoOracleMulti](TruncGeoOracleMulti.md) uses the library before swaps and liquidity changes.
 * **Who calls it**:
-  * Write-path: Hook -> `write`
+  * Write-path: Spot → `recordObservation` → `write`
   * Read-path: DEX fee logic, TWAP helpers, external contracts -> `observe*`.
 
 ### Key Features
 * **Tick Movement Capping** - Prevents oracle manipulation by limiting maximum tick movement between observations
-* **Ring Buffer Storage** - Efficient 65535-slot circular array with auto-growing cardinality (max 1024)
+* **Ring Buffer Storage** - The array holds 65,535 observations. Automatic growth stops at 1,024.
 * **Time-Weighted Queries** - Supports TWAP calculations with binary search over historical data
-* **Gas Optimized** - Packed 256-bit observations, early returns, and efficient storage layout
 
 ## 2. Trust & Threat Model
 
@@ -23,17 +22,21 @@
 | **User / LP** | Only indirect influence via trades; cannot call oracle directly. | |
 | **L1 re-org** | Out of scope; handled by canonical-chain finality. | |
 
-## 3. Storage Layout - 1 slot / observation
+## 3. Observation storage
 
-| Bits | Field | Type | Notes |
-|------|-------|------|-------|
-| 0-31 | `blockTimestamp` | uint32 | wraps every ≈ 136 years |
-| 32-55 | `prevTick` | int24 | capped ±9126 by hook |
-| 56-111 | `tickCumulative` | int56 | monotone sum |
-| 112-271 | `secondsPerLiquidityCumulativeX128` | uint160 | Q128.128 fixed-point |
-| 272-279 | `initialized` | bool | branch hint |
+Each [`Observation`](../../src/libraries/TruncatedOracle.sol) occupies two storage slots.
+Slot numbers are relative to the start of each observation. Byte offsets start at zero in each slot.
 
-**Ring variables (slot 2)** - `index:uint16`, `cardinality:uint16`, `cardinalityNext:uint16`
+| Slot | Byte offset | Field | Type |
+|-----:|------------:|-------|------|
+| 0 | 0 | `blockTimestamp` | `uint32` |
+| 0 | 4 | `prevTick` | `int24` |
+| 0 | 7 | `tickCumulative` | `int56` |
+| 1 | 0 | `secondsPerLiquidityCumulativeX128` | `uint160` |
+| 1 | 20 | `initialized` | `bool` |
+
+[`TruncGeoOracleMulti`](../../src/TruncGeoOracleMulti.sol) stores `index`, `cardinality` and
+`cardinalityNext` separately in `states[poolId]`.
 
 ## 4. External API
 
@@ -57,5 +60,5 @@
 | **I6** | `secondsPerLiquidityCumulativeX128` is non-decreasing | same as I5 for liquidity-weighted metrics |
 | **I7** | `abs(prevTick - tick) ≤ 9126` (enforced pre-oracle) | bounds all arithmetic to 48-bit range |
 | **I8** | For `cardinality == 1`, any query with `target < only.blockTimestamp` **reverts** | avoids phantom interpolation before first observation |
-| **I9** | `transform` early-returns when `delta == 0` | gas & correctness (no double-count) |
+| **I9** | `write` returns before `transform` if the latest timestamp matches | preserves the first observation |
 | **I10** | `observe*` never panics (overflow/underflow) for valid inputs | API guarantee for integrators |

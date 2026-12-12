@@ -63,7 +63,9 @@ Gas: deposit ≈ 240 k, withdraw ≈ 200 k.
 1. **Pool must be initialised** - every user action checks `poolData.initialized`.
 2. **Emergency halt** - deposits & swaps revert if `emergencyState` active.
 3. **Single trusted hook** - Spot validates `msg.sender == poolManager` on every hook call.
-4. **Fee flow integrity** - after each swap, oracle → feeManager → Spot reinvest, all bounded by gas-stipend.
+4. **Fee timing** - Spot submits the pre-swap tick to the oracle and checks the move after the swap.
+   The [next dynamic fee quote](../AEGIS_Statement_of_Intended_Behavior.md#swap-flow) uses
+   the remaining surge, if any, even in the same block.
 5. **Slippage & deadlines** - `ensure(deadline)` and min-amount checks propagate to LM.
 
 ## 7. Governance / Upgrade Flow
@@ -77,7 +79,7 @@ Gas: deposit ≈ 240 k, withdraw ≈ 200 k.
 
 * Unit tests: fuzz `_afterSwap` with capped/uncapped ticks to ensure fee propagation.
 * Monitoring: track `ReinvestSkipped` reasons for tuning thresholds & cooldowns.
-* Gas: External calls use try-catch blocks to prevent failures from blocking swaps.
+* Monitoring: check `OracleUpdateFailed` and `FeeManagerNotificationFailed` for missed updates.
 * Docs: See sibling one-pagers for deep dives:
   * DynamicFeeManager → one-pager
   * FullRangeLiquidityManager → one-pager
@@ -88,7 +90,7 @@ Gas: deposit ≈ 240 k, withdraw ≈ 200 k.
 
 | Risk | Mitigation |
 |------|------------|
-| Oracle or feeManager revert → swap stuck | Wrapped in gas-stipend call; failure just disables surge fee this block |
+| Missed update | Spot catches reverts from `recordObservation`, `updateCapFrequency` and `notifyOracleUpdate`. Fee and policy reads can still revert. |
 | Reinvest sandwich attack | Threshold + cooldown + max full-range liquidity minimise MEV capture |
 | PoolManager re-entrancy | `ReentrancyGuard` on all mutators; callbacks validate sender |
 | Deprecated setter abuse | Deprecated functions always revert + emit deprecation event |

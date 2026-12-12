@@ -58,7 +58,8 @@ graph TD
   Trader -->|swap| PM
   PM --> Spot
   Spot -->|getFeeState| FeeMgr
-  Spot -->|pushObservation| Oracle
+  Spot -->|recordObservation| Oracle
+  Spot -->|updateCapFrequency| Oracle
   Spot -->|notifyOracleUpdate| FeeMgr
   Spot -->|reinvest| LM
   Policy --> FeeMgr
@@ -80,7 +81,7 @@ Acts as the **orchestrator**. It is installed as the pool's `hooks` address and 
 Responsibilities:
 
 * Quote the **current fee** to the PoolManager before a swap.
-* Log the executed tick in the oracle; relay the *capped* flag to the fee manager.
+* Send the pre-swap tick to the oracle. After the swap, check the move and notify the fee manager.
 * Stream policy-defined fee shares to LPs, protocol, and the POL vault.
 * Expose UX helpers (`deposit`, `withdraw`, `pokeReinvest`).
 
@@ -151,12 +152,19 @@ surgeFeePPM₀ = baseFeePPM × surgeFeeMultiplierPpm / 1_000_000
 
 ### 4.3 CAP Events
 
-A **CAP event** is triggered whenever the oracle truncates a tick delta.  
-During an active CAP:
+In `afterSwap`, Spot tests whether the absolute tick move **exceeds** `maxTicksPerBlock`.
+The pool policy selects the reference tick.
 
-* `inCap == true`; `surgeFeePPM` fixed at `surgeFeePPM₀`.
-* Each further capped trade resets the decay timer (_no stacking_).
-* Event ends when an uncapped swap occurs _and_ `surgeFeePPM` has decayed to zero.
+* **Per swap** compares the final tick to the tick cached just before this swap.
+* **Per block** compares it to the latest observation's tick, which may have been truncated.
+  Spot falls back to the pre-swap tick if the ring is empty and flags at most one CAP per pool
+  per block in this mode.
+
+When `notifyOracleUpdate(poolId, true)` succeeds, the fee manager starts or restarts surge decay.
+The next dynamic fee quote uses the remaining surge, if any, even in the same block. Integer
+division can round the surge down to zero. The triggering swap keeps its original quote.
+A manual fee overrides the quote but leaves CAP detection active.
+An uncapped notification clears `inCap` once the surge reaches zero.
 
 ---
 
@@ -171,18 +179,30 @@ sequenceDiagram
   participant FeeMgr
   Trader->>PoolManager: swap()
   PoolManager-->>Spot: beforeSwap()
-  Spot->>FeeMgr: getFeeState()
+  Spot->>FeeMgr: getFeeState(poolId)
   FeeMgr-->>Spot: base+surge
+  Spot->>Oracle: recordObservation(poolId, preSwapTick)
+  Oracle->>PoolManager: read current liquidity
   Spot-->>PoolManager: return fee
   PoolManager->>PoolManager: execute swap
-  PoolManager-->>Spot: afterSwap(tick)
-  Spot->>Oracle: pushObservationAndCheckCap()
-  Oracle-->>Spot: capped?
-  Spot->>FeeMgr: notifyOracleUpdate(capped)
-  Spot->>Spot: distribute fees / maybe reinvest
+  PoolManager-->>Spot: afterSwap()
+  Spot->>Spot: check final tick against policy reference
+  opt Auto-tuning enabled
+    Spot->>Oracle: updateCapFrequency(poolId, tickWasCapped)
+  end
+  Spot->>FeeMgr: notifyOracleUpdate(poolId, tickWasCapped)
 ```
 
-**Figure 2** – End-to-end path of a single swap.
+**Figure 2** – Oracle and fee calls for a successful swap without a manual fee.
+
+The oracle records at most one observation per pool per timestamp. Pool initialisation or a
+liquidity change may have recorded it first. For a new observation, the oracle limits the move
+from the previous tick and accumulates seconds per unit of liquidity using the pre-change value.
+Later swaps at that timestamp still run the CAP check.
+
+Spot emits `OracleUpdateFailed` if recording or the frequency update reverts. It emits
+`FeeManagerNotificationFailed` if notification reverts. A completed swap alone does not establish
+that these updates succeeded.
 
 ---
 
