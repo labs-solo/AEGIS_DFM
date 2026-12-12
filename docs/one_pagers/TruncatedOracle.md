@@ -2,10 +2,10 @@
 
 ## 1. Purpose & Context
 
-* **What it does** - Records `(tick, liquidity)` observations each block and serves time-weighted price queries (`observe`, `observeSingle`).
-* **Where it lives** - Called exclusively by the pool's *Hook* on swap / mint events.
+* **What it does** - Records at most one observation per pool per timestamp for time-weighted queries (`observe`, `observeSingle`).
+* **Where it lives** - [TruncGeoOracleMulti](TruncGeoOracleMulti.md) uses the library before swaps and liquidity changes.
 * **Who calls it**:
-  * Write-path: Hook -> `write`
+  * Write-path: Spot → `recordObservation` → `write`
   * Read-path: DEX fee logic, TWAP helpers, external contracts -> `observe*`.
 
 ### Key Features
@@ -57,5 +57,5 @@
 | **I6** | `secondsPerLiquidityCumulativeX128` is non-decreasing | same as I5 for liquidity-weighted metrics |
 | **I7** | `abs(prevTick - tick) ≤ 9126` (enforced pre-oracle) | bounds all arithmetic to 48-bit range |
 | **I8** | For `cardinality == 1`, any query with `target < only.blockTimestamp` **reverts** | avoids phantom interpolation before first observation |
-| **I9** | `transform` early-returns when `delta == 0` | gas & correctness (no double-count) |
+| **I9** | `write` returns before `transform` if the latest timestamp matches | preserves the first observation |
 | **I10** | `observe*` never panics (overflow/underflow) for valid inputs | API guarantee for integrators |

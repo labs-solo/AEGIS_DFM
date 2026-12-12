@@ -26,7 +26,7 @@
 
 12. FullRangeLiquidityManager: every deposit must mint > 0 shares.
 13. TruncGeoOracleMulti: ring‑buffer cardinality equals 1 right after oracle init (`assertEq(card, 1)`).
-14. TruncGeoOracleMulti: oracle tick is capped when an over‑limit value is pushed (`assertTrue(tickWasCapped)`).
+14. Check the stored tick after truncation separately from Spot's post-swap CAP notification.
 15. DynamicFeeManager: base‑fee remains unchanged after redundant `initialize` calls.
 
 ### B3 Integration & Deployment
@@ -73,7 +73,9 @@
 42. `_afterInitialize` reverts if initial `sqrtPriceX96 == 0` (`InvalidPrice`).
 43. Skip reinvest when `feesToReinvest == 0` to save gas.
 44. Every Spot callback validates `msg.sender == PoolManager` (Single Trusted Hook).
-45. After each swap, the oracle → DFM → Spot fee flow must succeed (bounded by try-catch) or the entire swap reverts.
+45. Spot submits the observation before the swap and reports the CAP result to the fee manager after it.
+    Test that a successful CAP notification affects the next dynamic fee quote in the same block.
+    Check for `OracleUpdateFailed` and `FeeManagerNotificationFailed` on caught reverts.
 46. `ensure(deadline)` plus user min‑amount checks propagate to `FullRangeLiquidityManager`.
 
 ### DynamicFeeManager.sol
@@ -103,9 +105,9 @@
 
 ### TruncGeoOracleMulti.sol
 
-66. `enableOracleForPool` validates and clamps the initial `maxTicksPerBlock` into \[`minCap`, `maxCap`].
+66. `initializeOracleForPool` validates and clamps the initial `maxTicksPerBlock` into \[`minCap`, `maxCap`].
 67. Cached policy must satisfy: `minCap ≤ maxCap`, `stepPpm ≤ 1e6`, `budgetPpm ≤ 1e6`, `decayWindow > 0`, `updateInterval > 0`.
-68. `pushObservationAndCheckCap` callable only by authorised hook.
+68. Only the authorised hook can call `recordObservation` and `updateCapFrequency`.
 69. Cardinality increases to `MAX_CARDINALITY_TARGET = 1024` per pool; ring‑buffer wraps correctly.
 70. `maxTicksPerBlock` can move ≤ `stepPpm` every `updateInterval` (Cap Step‑Limit).
 71. All mutators inherit `nonReentrant`.
