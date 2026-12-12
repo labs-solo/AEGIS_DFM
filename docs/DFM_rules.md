@@ -74,7 +74,8 @@
 43. Skip reinvest when `feesToReinvest == 0` to save gas.
 44. Every Spot callback validates `msg.sender == PoolManager` (Single Trusted Hook).
 45. Spot submits the observation before the swap and reports the CAP result to the fee manager after it.
-    Test that a successful CAP notification affects the next dynamic fee quote in the same block.
+    Use a nonzero surge in the test and verify that the next dynamic quote in the same block
+    includes it after a successful CAP notification. Also test a multiplier that rounds it to zero.
     Check for `OracleUpdateFailed` and `FeeManagerNotificationFailed` on caught reverts.
 46. `ensure(deadline)` plus user min‑amount checks propagate to `FullRangeLiquidityManager`.
 

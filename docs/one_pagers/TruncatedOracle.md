@@ -10,9 +10,8 @@
 
 ### Key Features
 * **Tick Movement Capping** - Prevents oracle manipulation by limiting maximum tick movement between observations
-* **Ring Buffer Storage** - Efficient 65535-slot circular array with auto-growing cardinality (max 1024)
+* **Ring Buffer Storage** - The array holds 65,535 observations. Automatic growth stops at 1,024.
 * **Time-Weighted Queries** - Supports TWAP calculations with binary search over historical data
-* **Gas Optimized** - Packed 256-bit observations, early returns, and efficient storage layout
 
 ## 2. Trust & Threat Model
 
@@ -23,17 +22,21 @@
 | **User / LP** | Only indirect influence via trades; cannot call oracle directly. | |
 | **L1 re-org** | Out of scope; handled by canonical-chain finality. | |
 
-## 3. Storage Layout - 1 slot / observation
+## 3. Observation storage
 
-| Bits | Field | Type | Notes |
-|------|-------|------|-------|
-| 0-31 | `blockTimestamp` | uint32 | wraps every ≈ 136 years |
-| 32-55 | `prevTick` | int24 | capped ±9126 by hook |
-| 56-111 | `tickCumulative` | int56 | monotone sum |
-| 112-271 | `secondsPerLiquidityCumulativeX128` | uint160 | Q128.128 fixed-point |
-| 272-279 | `initialized` | bool | branch hint |
+Each [`Observation`](../../src/libraries/TruncatedOracle.sol) occupies two storage slots.
+Slot numbers are relative to the start of each observation. Byte offsets start at zero in each slot.
 
-**Ring variables (slot 2)** - `index:uint16`, `cardinality:uint16`, `cardinalityNext:uint16`
+| Slot | Byte offset | Field | Type |
+|-----:|------------:|-------|------|
+| 0 | 0 | `blockTimestamp` | `uint32` |
+| 0 | 4 | `prevTick` | `int24` |
+| 0 | 7 | `tickCumulative` | `int56` |
+| 1 | 0 | `secondsPerLiquidityCumulativeX128` | `uint160` |
+| 1 | 20 | `initialized` | `bool` |
+
+[`TruncGeoOracleMulti`](../../src/TruncGeoOracleMulti.sol) stores `index`, `cardinality` and
+`cardinalityNext` separately in `states[poolId]`.
 
 ## 4. External API
 

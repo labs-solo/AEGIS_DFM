@@ -64,7 +64,8 @@ Gas: deposit ≈ 240 k, withdraw ≈ 200 k.
 2. **Emergency halt** - deposits & swaps revert if `emergencyState` active.
 3. **Single trusted hook** - Spot validates `msg.sender == poolManager` on every hook call.
 4. **Fee timing** - Spot submits the pre-swap tick to the oracle and checks the move after the swap.
-   A successful CAP notification affects the [next dynamic fee quote](../AEGIS_Statement_of_Intended_Behavior.md#swap-flow).
+   The [next dynamic fee quote](../AEGIS_Statement_of_Intended_Behavior.md#swap-flow) uses
+   the remaining surge, if any, even in the same block.
 5. **Slippage & deadlines** - `ensure(deadline)` and min-amount checks propagate to LM.
 
 ## 7. Governance / Upgrade Flow

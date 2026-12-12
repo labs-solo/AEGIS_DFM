@@ -161,8 +161,9 @@ The pool policy selects the reference tick.
   per block in this mode.
 
 When `notifyOracleUpdate(poolId, true)` succeeds, the fee manager starts or restarts surge decay.
-The next dynamic fee quote includes the remaining surge, even in the same block. The triggering
-swap keeps its original quote. A manual fee overrides the quote but leaves CAP detection active.
+The next dynamic fee quote uses the remaining surge, if any, even in the same block. Integer
+division can round the surge down to zero. The triggering swap keeps its original quote.
+A manual fee overrides the quote but leaves CAP detection active.
 An uncapped notification clears `inCap` once the surge reaches zero.
 
 ---
